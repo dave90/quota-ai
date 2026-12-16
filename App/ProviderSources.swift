@@ -45,6 +45,7 @@ enum CodexSource {
 
         var rateLimits: Bucket?
         var rateLimitsByLimitId: [String: Bucket]?
+        var accountId: String?
 
         func normalized() -> [QuotaWindow] {
             let buckets = rateLimitsByLimitId
@@ -109,10 +110,27 @@ enum CodexSource {
     }
 
     private struct Initialized: Decodable {}
-    private struct AccountChanged: Error {}
+    private enum AccountTransition: Error { case changed, signIn }
 
-    static func refresh() -> RefreshResult {
-        guard let executable = LocalTool.executable("codex") else { return .failed(.missingTool) }
+    private struct AccountUpdate: Decodable {
+        struct Details: Decodable {
+            let authMode: String?
+            let reason: String?
+
+            private enum CodingKeys: CodingKey { case authMode, reason }
+
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                authMode = try values.decode(String?.self, forKey: .authMode)
+                reason = try values.decodeIfPresent(String.self, forKey: .reason)
+            }
+        }
+
+        let params: Details
+    }
+
+    static func refresh(executable: URL? = LocalTool.executable("codex")) -> RefreshResult {
+        guard let executable else { return .failed(.missingTool) }
         var owner: String?
         do {
             let server = try LocalTool(executable: executable, arguments: ["app-server", "--listen", "stdio://"], timeout: 12)
@@ -127,9 +145,15 @@ enum CodexSource {
             }
             let limits: Limits = try request(server, id: 3, method: "account/rateLimits/read",
                                              invalidateOnAccountUpdate: true)
+            guard limits.rateLimits != nil || limits.rateLimitsByLimitId != nil else {
+                throw LocalToolError.malformedResponse
+            }
+            owner = owner ?? accountFingerprint([limits.accountId])
             return .reading(limits.normalized(), Date(), owner: owner)
-        } catch is AccountChanged {
+        } catch AccountTransition.changed {
             return .awaitingReading(owner: nil)
+        } catch AccountTransition.signIn {
+            return .signIn
         } catch let error as RPCError where error.needsSignIn {
             return .signIn
         } catch {
@@ -149,8 +173,17 @@ enum CodexSource {
             let line = try server.readLine()
             // Notifications and server requests may arrive ahead of the reply.
             let header = try decoder.decode(ReplyHeader.self, from: line)
-            if header.method == "account/chatgptAuthTokens/refresh" { throw RPCError(code: 401, message: "") }
-            if invalidateOnAccountUpdate, header.method == "account/updated" { throw AccountChanged() }
+            if header.method == "account/chatgptAuthTokens/refresh" { throw AccountTransition.signIn }
+            if invalidateOnAccountUpdate, header.method == "account/updated" {
+                guard let update = try? decoder.decode(AccountUpdate.self, from: line).params else {
+                    throw AccountTransition.changed
+                }
+                guard update.authMode == "chatgpt" || update.authMode == "chatgptAuthTokens" else {
+                    throw AccountTransition.signIn
+                }
+                // Initial routing discovery preserves the authenticated owner.
+                guard update.reason == "workspaceRoutingReady" else { throw AccountTransition.changed }
+            }
             guard header.method == nil, header.id == id else { continue }
             let response = try decoder.decode(Response<Result>.self, from: line)
             if let error = response.error { throw error }
