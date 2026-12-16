@@ -73,10 +73,11 @@ struct SignalWidgetView: View {
                 }
             }
             if page.count > 1 {
+                Spacer(minLength: 0)
                 pagination(page)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: page.count > 1 ? .infinity : nil, alignment: .leading)
     }
 
     private func pagination(_ page: SignalWidgetPage) -> some View {
