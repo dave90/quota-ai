@@ -1,6 +1,6 @@
 # Signal verification on macOS
 
-Run on December 16, 2026 with macOS 27.2.1 and Xcode 26.6. The original live and signing checks used `adf22ad`. The overflow checks use widget commit `77afc8b`, which includes the quota refresh follow-up merged in #9.
+Run on December 16, 2026 with macOS 27.2.1 and Xcode 26.6. The original live and signing checks used `adf22ad`. The overflow checks use widget commit `77afc8b`, which includes the quota refresh follow-up merged in #9. Commit `54b0bc2` separates the preview and signed widget identities.
 
 | Check | Observed result |
 | --- | --- |
@@ -11,8 +11,10 @@ Run on December 16, 2026 with macOS 27.2.1 and Xcode 26.6. The original live and
 | OpenAI comparison | A live read through the app’s Codex adapter returned one weekly window. Its remaining percentage matched the reloaded signed-in browser dashboard. Its reset time matched the dashboard countdown at the dashboard’s displayed precision. |
 | Claude comparison | The app’s Claude adapter returned both cached windows and preserved the earlier observation time. Their reset times matched the signed-in browser dashboard. Both displayed usage percentages in the browser were one percentage point higher than the older capture. The capture remains the source for the timestamped fallback. |
 | Dashboard destinations | Both configured usage destinations opened usable signed-in settings in Chrome. The OpenAI URL originally listed in #7 redirected to the ChatGPT home page on this account. |
-| Signed App Group writes | A Release build signed with Apple Development passed `codesign --verify --deep --strict`. Both bundles carried the same Team ID–prefixed App Group entitlement. On normal startup, the app fetched one OpenAI window, read two Claude windows and logged `snapshot shared` for both providers. |
-| Native interaction | macOS desktop automation timed out. New desktop widget installation, delivery and link activation, native popover link and **Refresh Now** clicks, wake, and **Launch at Login** remain pending. |
+| Signed App Group writes | The Apple Development–signed paging build (`14d0115`) passed `codesign --verify --deep --strict`. Launching it from Finder at 13:55 CET fetched one OpenAI window, read two Claude windows and logged `snapshot shared` for both providers. |
+| Widget registration and desktop placement | The developer added the medium widget. It displayed **Reading unavailable** even though the App Group snapshot contained both providers. The WidgetKit archive used the dashboard URLs from an older Xcode build registered under the same widget identifier. After removing stale registrations, WidgetKit selected the signed build but timed out during sandbox initialization before returning a placeholder or timeline. |
+| Separate widget identities | The default build embeds `com.dave90.quota-ai.preview.signal-widget`. The signed configuration uses `com.dave90.quota-ai.signal-widget`, with its own sandbox container and a usage URL scheme shared by the signed widget and host. The fixture suite and preview build passed. Signed desktop delivery still needs verification. |
+| Native interaction | Desktop automation launched the app from Finder. The widget gallery and menu-bar popover were inaccessible to the automation. The signed widget’s live values, link activation, native popover link and **Refresh Now** clicks, wake, and **Launch at Login** remain pending. |
 
 ## Reproduce the local checks
 
@@ -41,3 +43,5 @@ Open the directory printed by the renderer to compare the popover and 329 × 155
 6. When a live account reports more than two windows, use the widget’s page arrows in both directions. Verify the first and last page indicators, all percentages and resets, and both links on the last page. If the active accounts report only one page, use the four `extra` widget previews to confirm layout and record the device paging check as pending.
 
 Record the tested revision, macOS version, provider check times and interval between snapshot writes and widget display. WidgetKit controls delivery timing. Keep account identifiers and raw provider output out of shared evidence.
+
+When testing builds side by side, choose **Quota AI** for the signed widget. **Quota AI Preview** is the default development build. Inspect the signed widget registration with `pluginkit -m -A -D -v -i com.dave90.quota-ai.signal-widget` if the gallery lists an earlier copy or the wrong build appears.
