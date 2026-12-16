@@ -233,6 +233,24 @@ struct QuotaChecks {
                                                                   previous: live), "repeated status-line sample")
         expect(repeated.windows == live.windows && repeated.observedAt == live.observedAt,
                "Rerunning an older status line cannot overwrite live usage")
+        let partialAt = earlier.addingTimeInterval(3)
+        let changedWeek = QuotaWindow(id: "seven_day", label: "Weekly", bucketLabel: nil,
+                                      remaining: 50, resetsAt: live.windows[1].resetsAt)
+        let partial = try require(ClaudeSource.Cache.observation([changedWeek], owner: owner,
+                                                                 date: partialAt, previous: live), "partial status line")
+        expect(partial.windows == [live.windows[0], changedWeek],
+               "A weekly-only status line retains the live five-hour window")
+        let expiredSession = QuotaWindow(id: "five_hour", label: "5-hour", bucketLabel: nil,
+                                          remaining: 20, resetsAt: earlier)
+        let mixed = try require(ClaudeSource.Cache.observation([expiredSession, changedWeek], owner: owner,
+                                                               date: partialAt, previous: live), "mixed status line")
+        expect(mixed.windows == [live.windows[0], changedWeek],
+               "A fresh weekly row cannot restore an older five-hour reset")
+        let replay = try require(ClaudeSource.Cache.observation([olderStatusLine[0], changedWeek], owner: owner,
+                                                                date: partialAt.addingTimeInterval(1), previous: partial),
+                                 "older status line following a partial capture")
+        expect(replay.windows == partial.windows && replay.observedAt == partial.observedAt,
+               "A partial capture preserves the comparison with an older status-line row")
         try JSONEncoder().encode(previous).write(to: cacheDirectory.appendingPathComponent("claude-quota.json"))
         var state = ProviderState(provider: .claude)
         let startup = ClaudeSource.refresh(executable: executable, cacheDirectory: cacheDirectory)

@@ -107,6 +107,7 @@ enum ClaudeSource {
         let windows: [QuotaWindow]
         private let capturedAt: Date?
         private let statusLineWindows: [QuotaWindow]?
+        private let hasLiveReading: Bool?
 
         static func observation(
             _ windows: [QuotaWindow], owner: String, date: Date, previous: Self?, isLive: Bool = false
@@ -117,24 +118,36 @@ enum ClaudeSource {
             }
             guard let previous, previous.owner == owner else {
                 return Self(owner: owner, observedAt: date, windows: windows, capturedAt: date,
-                            statusLineWindows: isLive ? nil : windows)
+                            statusLineWindows: isLive ? [] : windows, hasLiveReading: isLive)
             }
             let priorStatusLine = previous.statusLineWindows ?? previous.windows
             let capturedAt = max(date, previous.capturedAt ?? previous.observedAt)
-            if !isLive, windows == priorStatusLine {
-                return Self(owner: owner, observedAt: previous.observedAt, windows: previous.windows,
-                            capturedAt: capturedAt, statusLineWindows: priorStatusLine)
-            }
-            let merged = ["five_hour", "seven_day"].compactMap { id in
-                let pending = previous.windows.first { $0.id == id && $0.isAwaitingReset(at: date) }
-                guard let incoming = windows.first(where: { $0.id == id }) else { return pending }
+            let windowIDs = ["five_hour", "seven_day"]
+            let preserveLiveWindows = !isLive && previous.hasLiveReading == true
+            let merged = windowIDs.compactMap { id -> QuotaWindow? in
+                let saved = previous.windows.first { $0.id == id }
+                let pending = saved.flatMap { $0.isAwaitingReset(at: date) ? $0 : nil }
+                guard let incoming = windows.first(where: { $0.id == id }) else {
+                    return preserveLiveWindows ? saved : pending
+                }
+                if !isLive, let saved {
+                    if incoming == priorStatusLine.first(where: { $0.id == id }) { return saved }
+                    if let savedReset = saved.resetsAt {
+                        if let incomingReset = incoming.resetsAt, incomingReset < savedReset { return saved }
+                        if preserveLiveWindows && incoming.resetsAt == nil { return saved }
+                    }
+                }
                 // A repeated percentage without a reset time does not confirm a new allowance.
                 if incoming.resetsAt == nil, let pending, pending.remaining == incoming.remaining { return pending }
                 return incoming
             }
+            let statusLineWindows = isLive ? priorStatusLine : windowIDs.compactMap { id in
+                if let incoming = windows.first(where: { $0.id == id }), merged.contains(incoming) { return incoming }
+                return priorStatusLine.first { $0.id == id }
+            }
             let observedAt = !isLive && merged == previous.windows ? previous.observedAt : date
             return Self(owner: owner, observedAt: observedAt, windows: merged, capturedAt: capturedAt,
-                        statusLineWindows: isLive ? priorStatusLine : windows)
+                        statusLineWindows: statusLineWindows, hasLiveReading: isLive || preserveLiveWindows)
         }
     }
 
