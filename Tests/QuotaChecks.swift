@@ -116,7 +116,12 @@ struct QuotaChecks {
         expect(store.read() == .failure(.noSnapshot), "The widget can identify a missing snapshot file")
         try store.write(snapshot)
         expect(store.read() == .success(snapshot), "The widget snapshot preserves its quota readings")
-        expect(snapshot.displayChanges(after: before).contains(reset), "Widget can transition at a known reset")
+        let staleAt = try require(fetchedOpenAI.staleAt, "stale transition")
+        let changes = snapshot.displayChanges(after: before)
+        expect(changes.contains(reset) && changes.contains(staleAt), "Widget schedules reset and staleness transitions")
+        expect(snapshot.displayChanges(after: reset).allSatisfy { $0 > reset }, "Widget requests only upcoming transitions")
+        expect(fetchedOpenAI.status(at: staleAt.addingTimeInterval(-1)) == .current
+               && fetchedOpenAI.status(at: staleAt) == .stale, "Widget shows a reading as stale when its freshness expires")
         let first = try require(snapshot.reading(for: .openAI).windows.first, "saved window")
         expect(!first.isAwaitingReset(at: before) && first.isAwaitingReset(at: reset), "A passed reset awaits an update")
         snapshot.providers[0].windows[0] = QuotaWindow(id: first.id, label: first.label, bucketLabel: nil,
