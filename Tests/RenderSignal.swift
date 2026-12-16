@@ -16,13 +16,19 @@ struct RenderSignal {
         }
         let unavailable = SignalWidgetView(entry: SignalEntry(date: .now, snapshot: .failure(.appGroupUnavailable)))
         try write(widgetCanvas(unavailable), to: directory.appendingPathComponent("sharing-unavailable-widget.png"))
-        print("Rendered \(2 * (SampleQuota.allCases.count + 1) + 1) Signal sample images")
+        print("Rendered Signal popovers and widget pages")
     }
 
     @MainActor static func render(_ controller: QuotaRefresh, name: String, in directory: URL) throws {
         try write(SignalPopover(refresh: controller), to: directory.appendingPathComponent("\(name)-popover.png"))
-        let widget = SignalWidgetView(entry: SignalEntry(date: .now, snapshot: .success(controller.snapshot)))
-        try write(widgetCanvas(widget), to: directory.appendingPathComponent("\(name)-widget.png"))
+        let snapshot = controller.snapshot
+        let pageCount = SignalWidgetPage(snapshot: snapshot, index: 0).count
+        for index in 0..<pageCount {
+            let suffix = pageCount == 1 ? "" : "-page-\(index + 1)"
+            let entry = SignalEntry(date: .now, snapshot: .success(snapshot), pageIndex: index)
+            try write(widgetCanvas(SignalWidgetView(entry: entry)),
+                      to: directory.appendingPathComponent("\(name)-widget\(suffix).png"))
+        }
     }
 
     static func widgetCanvas(_ view: some View) -> some View {
