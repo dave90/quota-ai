@@ -1,0 +1,8 @@
+{
+  "rateLimitsByLimitId": null,
+  "rateLimits": {
+    "limitId": "codex",
+    "primary": null,
+    "secondary": { "usedPercent": 95, "windowDurationMins": 10080 }
+  }
+}

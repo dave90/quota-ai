@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quota AI — Widget concepts</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+
+  body {
+    margin: 0;
+    background: #f4f3f7;
+    color: #252232;
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  h1, h2, h3, p { margin: 0; }
+  button, select { font: inherit; }
+  button, select, a { touch-action: manipulation; }
+  :focus-visible { outline: 3px solid #8262e9; outline-offset: 3px; }
+
+  #studio {
+    --paper: #fffdfa;
+    --ink: #252232;
+    --muted: #625b6d;
+    --line: #e5dfea;
+    --track: #ece7f0;
+    --openai: #247651;
+    --claude: #a05032;
+    --low: #a44224;
+    --wall-a: #e0dcfa;
+    --wall-b: #b6bcf0;
+    max-width: 940px;
+    margin: auto;
+    padding: clamp(16px, 5vw, 48px);
+  }
+  #studio[data-design="signal"] {
+    --paper: #172027;
+    --ink: #f4f7f4;
+    --muted: #adbcc4;
+    --line: #39484e;
+    --track: #34444b;
+    --openai: #85e7bb;
+    --claude: #f0b18c;
+    --low: #ffc678;
+    --wall-a: #344851;
+    --wall-b: #15272b;
+  }
+  #studio[data-design="horizon"] {
+    --paper: #fffaf2;
+    --ink: #30241e;
+    --muted: #6b554a;
+    --line: #e7d9c9;
+    --track: #eee1d1;
+    --openai: #2b6659;
+    --claude: #a04d37;
+    --low: #a44224;
+    --wall-a: #f4d9c0;
+    --wall-b: #d99d8e;
+  }
+
+  .intro { margin-bottom: 22px; }
+  h1 { font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -.055em; }
+  .intro p { color: #615a72; }
+
+  .toolbar, .group, .desktop-bar, .provider-heading, .identity, .menu-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .toolbar { flex-wrap: wrap; justify-content: space-between; margin-bottom: 12px; }
+  .group { flex-wrap: wrap; }
+  button, select {
+    min-height: 38px;
+    border: 1px solid #d9d3e4;
+    border-radius: 8px;
+    padding: 6px 11px;
+    background: #fff;
+    color: #302841;
+  }
+  button { cursor: pointer; }
+  button[aria-pressed="true"] {
+    background: #292139;
+    color: #fff;
+    border-color: #292139;
+  }
+  .scenario { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+  .stage {
+    border-radius: 24px;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse at 8% 100%, var(--wall-a), transparent 58%),
+      radial-gradient(ellipse at 95% 5%, var(--wall-a), transparent 58%),
+      var(--wall-b);
+    box-shadow: 0 10px 35px #29213919;
+  }
+  .desktop-bar {
+    min-height: 38px;
+    justify-content: space-between;
+    padding: 7px 16px;
+    color: var(--ink);
+    background: var(--paper);
+    font-size: .8rem;
+    font-weight: 600;
+  }
+  .preview {
+    min-height: 400px;
+    display: grid;
+    place-items: center;
+    padding: clamp(12px, 4vw, 32px);
+  }
+  .product {
+    width: min(100%, 570px);
+    padding: clamp(12px, 3vw, 20px);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: 0 18px 45px #17112232;
+  }
+  .provider-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .provider {
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    padding: 12px;
+  }
+  .openai { --provider: var(--openai); }
+  .claude { --provider: var(--claude); }
+  .provider-heading { justify-content: space-between; flex-wrap: wrap; }
+  .identity h3 { font-size: 1rem; }
+  .mark {
+    display: grid;
+    place-items: center;
+    width: 27px;
+    height: 27px;
+    border-radius: 8px;
+    background: var(--track);
+    color: var(--provider);
+    font-weight: 750;
+  }
+  .check, .reset, .empty { color: var(--muted); font-size: .75rem; }
+  .empty { margin-top: 12px; }
+  .product a {
+    color: var(--ink);
+    font-size: .75rem;
+    text-underline-offset: 3px;
+    white-space: nowrap;
+  }
+  .reading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 3px 8px;
+    margin-top: 10px;
+  }
+  .window-name { font-size: .78rem; font-weight: 650; }
+  .amount {
+    color: var(--provider);
+    font-size: 1.12rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  .low .amount { color: var(--low); }
+  .reset, .meter { grid-column: 1 / -1; }
+  .meter {
+    height: 5px;
+    overflow: hidden;
+    border-radius: 8px;
+    background: var(--track);
+  }
+  .meter span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--provider);
+  }
+  .low .meter span { background: var(--low); }
+
+  /* Porcelain emphasizes the short window. */
+  [data-design="porcelain"] #widget .reading:first-of-type .amount {
+    font-size: clamp(1.65rem, 5vw, 2.4rem);
+    letter-spacing: -.06em;
+  }
+
+  /* Signal puts every window on a compact row. */
+  [data-design="signal"] #widget { border-radius: 12px; }
+  [data-design="signal"] #widget .provider-grid { grid-template-columns: 1fr; }
+  [data-design="signal"] #widget .reading {
+    grid-template-columns: 4.5rem 3rem minmax(0, 1fr) minmax(2rem, 1fr);
+    align-items: center;
+    font-family: ui-monospace, monospace;
+  }
+  [data-design="signal"] #widget .reset,
+  [data-design="signal"] #widget .meter { grid-column: auto; }
+  [data-design="signal"] #widget .meter { border-radius: 0; }
+
+  /* Horizon puts the earliest reset first. */
+  .timeline-providers {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .timeline { margin: 14px 0 0; padding: 0; list-style: none; }
+  .timeline li {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 10px;
+    align-items: center;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+  }
+  .timeline-label { font-size: .75rem; font-weight: 700; }
+  .dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 5px;
+    border-radius: 50%;
+    background: var(--provider);
+  }
+  .timeline .reading {
+    grid-template-columns: 3em minmax(0, 1fr) auto;
+    margin: 0;
+  }
+  .timeline .reset { grid-column: 2; grid-row: 1; }
+  .timeline .amount { grid-column: 3; grid-row: 1; }
+
+  .popover {
+    width: min(100%, 390px);
+    align-self: start;
+    justify-self: end;
+  }
+  .popover h2 { margin-bottom: 12px; font-size: 1.1rem; }
+  .popover .provider-grid { grid-template-columns: 1fr; gap: 8px; }
+  .menu-actions { flex-wrap: wrap; justify-content: space-between; margin-top: 12px; }
+  .menu-actions button { background: var(--ink); color: var(--paper); border: 0; }
+  .menu-actions label { display: flex; align-items: center; gap: 5px; font-size: .8rem; }
+  #notice:not(:empty) { margin-top: 8px; }
+
+  @media (max-width: 520px) {
+    .preview { min-height: 0; }
+    #widget .provider-grid { grid-template-columns: 1fr; }
+    .timeline-providers { grid-template-columns: 1fr; gap: 8px; }
+  }
+  @media (max-width: 380px) {
+    [data-design="signal"] #widget .reading {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    [data-design="signal"] #widget .reset,
+    [data-design="signal"] #widget .meter { grid-column: 1 / -1; }
+    .timeline .reading { grid-template-columns: minmax(0, 1fr) auto; }
+    .timeline .amount { grid-column: 2; }
+    .timeline .reset { grid-column: 1 / -1; grid-row: 2; }
+  }
+</style>
+
+<main id="studio" data-design="porcelain">
+  <header class="intro">
+    <h1>Quota AI</h1>
+    <p>Compare three macOS widget designs with the same sample quotas.</p>
+  </header>
+
+  <div class="toolbar">
+    <div class="group" role="group" aria-label="Design">
+      <button type="button" data-style="porcelain" aria-pressed="true">Porcelain</button>
+      <button type="button" data-style="signal" aria-pressed="false">Signal</button>
+      <button type="button" data-style="horizon" aria-pressed="false">Horizon</button>
+    </div>
+
+    <div class="group" role="group" aria-label="Preview surface">
+      <button type="button" data-surface="widget" aria-pressed="true">Widget</button>
+      <button type="button" data-surface="menu" aria-pressed="false">Menu bar</button>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <label class="scenario">Sample state
+      <select id="scenario">
+        <option value="current">Current readings</option>
+        <option value="low">Near limit</option>
+        <option value="reset">Reset due</option>
+        <option value="stale">Claude reading is stale</option>
+        <option value="signin">Claude needs sign-in</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="stage">
+    <div class="desktop-bar">
+      <span>Subscription allowance remaining</span>
+      <span>Sample data</span>
+    </div>
+    <div class="preview">
+      <section id="widget" class="product" aria-label="Desktop quota widget"></section>
+
+      <section id="menu" class="product popover" aria-label="Menu bar popover" hidden>
+        <h2>Quota AI</h2>
+        <div id="menu-readings"></div>
+        <div class="menu-actions">
+          <button id="refresh" type="button">Refresh now</button>
+          <label><input type="checkbox"> Launch at login</label>
+        </div>
+        <p id="notice" class="check" role="status"></p>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script>
+const providers = [
+  {
+    id: 'openai', name: 'OpenAI', mark: 'O', url: 'https://chatgpt.com/settings/usage?tab=overview',
+    windows: [
+      { title: '5-hour', remaining: 62, reset: 'Today, 14:30', order: 1 },
+      { title: 'Weekly', remaining: 34, reset: 'Fri, 09:00', order: 3 }
+    ]
+  },
+  {
+    id: 'claude', name: 'Claude', mark: 'C', url: 'https://claude.ai/settings/usage',
+    windows: [
+      { title: '5-hour', remaining: 18, reset: 'Today, 16:05', order: 2 },
+      { title: 'Weekly', remaining: 71, reset: 'Sat, 11:20', order: 4 }
+    ]
+  }
+];
+
+const studio = document.getElementById('studio');
+const widget = document.getElementById('widget');
+const menu = document.getElementById('menu');
+const menuReadings = document.getElementById('menu-readings');
+const scenario = document.getElementById('scenario');
+const notice = document.getElementById('notice');
+const designButtons = document.querySelectorAll('[data-style]');
+const surfaceButtons = document.querySelectorAll('[data-surface]');
+let refreshed = false;
+
+function snapshot() {
+  return providers.map(provider => {
+    const isClaude = provider.id === 'claude';
+    const signedOut = isClaude && scenario.value === 'signin';
+    const stale = isClaude && scenario.value === 'stale';
+    const check = signedOut ? 'Sign in needed' : stale ? 'Last checked 45m ago' :
+      refreshed && !isClaude ? 'Checked just now' : 'Checked 2m ago';
+
+    const windows = signedOut ? [] : provider.windows.map(window => {
+      if (scenario.value === 'low' && window.order < 3) {
+        return { ...window, remaining: isClaude ? 4 : 7 };
+      }
+      if (scenario.value === 'reset' && window.order === 1) {
+        return refreshed
+          ? { ...window, remaining: 100, reset: 'Today, 19:30', order: 2.5 }
+          : { ...window, remaining: null, reset: 'Awaiting update' };
+      }
+      return window;
+    });
+
+    return { ...provider, check, signedOut, stale, windows };
+  });
+}
+
+function dashboard(provider) {
+  return `<a href="${provider.url}" target="_blank" rel="noopener noreferrer"
+    aria-label="View ${provider.name} usage">View usage <span aria-hidden="true">↗</span></a>`;
+}
+
+function providerHeader(provider) {
+  return `<header class="provider-heading">
+    <div class="identity"><span class="mark" aria-hidden="true">${provider.mark}</span>
+      <div><h3>${provider.name}</h3><p class="check">${provider.check}</p></div>
+    </div>
+    ${dashboard(provider)}
+  </header>`;
+}
+
+function quota(window, provider) {
+  const known = window.remaining !== null;
+  const low = known && window.remaining < 20;
+  const held = known && provider.stale;
+  return `<div class="reading${low ? ' low' : ''}">
+    <span class="window-name">${window.title}</span>
+    <strong class="amount">${known ? window.remaining + '%' : '—'}</strong>
+    <span class="reset">${known ? (held ? 'Cached · ' : '') + 'Resets ' : ''}${window.reset}</span>
+    ${known ? '<span class="meter" aria-hidden="true"><span style="width:' + window.remaining + '%"></span></span>' : ''}
+  </div>`;
+}
+
+function cards(data) {
+  return `<div class="provider-grid">${data.map(provider => `
+    <article class="provider ${provider.id}">
+      ${providerHeader(provider)}
+      ${provider.signedOut ? '<p class="empty">Open Claude Code to sign in.</p>' :
+        provider.windows.map(window => quota(window, provider)).join('')}
+    </article>`).join('')}</div>`;
+}
+
+function timeline(data) {
+  const upcoming = data.flatMap(provider => provider.windows.map(window => ({ provider, window })))
+    .sort((first, second) => first.window.order - second.window.order);
+  return `<div class="timeline-providers">${data.map(provider =>
+      '<div class="' + provider.id + '">' + providerHeader(provider) + '</div>').join('')}</div>
+    <ol class="timeline">${upcoming.map(({ provider, window }) => `
+      <li class="${provider.id}">
+        <span class="timeline-label"><span class="dot" aria-hidden="true"></span>${provider.name}</span>
+        ${quota(window, provider)}
+      </li>`).join('')}</ol>
+    ${data.some(provider => provider.signedOut) ? '<p class="empty">Open Claude Code to sign in.</p>' : ''}`;
+}
+
+function render() {
+  const data = snapshot();
+  widget.innerHTML = studio.dataset.design === 'horizon' ? timeline(data) : cards(data);
+  menuReadings.innerHTML = cards(data);
+}
+
+function select(buttons, active) {
+  buttons.forEach(button => button.setAttribute('aria-pressed', String(button === active)));
+}
+
+designButtons.forEach(button => button.addEventListener('click', () => {
+  studio.dataset.design = button.dataset.style;
+  select(designButtons, button);
+  render();
+}));
+
+surfaceButtons.forEach(button => button.addEventListener('click', () => {
+  const isMenu = button.dataset.surface === 'menu';
+  select(surfaceButtons, button);
+  widget.hidden = isMenu;
+  menu.hidden = !isMenu;
+}));
+
+scenario.addEventListener('change', () => {
+  refreshed = false;
+  notice.textContent = '';
+  render();
+});
+
+document.getElementById('refresh').addEventListener('click', () => {
+  refreshed = true;
+  notice.textContent = scenario.value === 'stale' || scenario.value === 'signin'
+    ? 'OpenAI updated. Claude is awaiting a reading.' : 'Sample reading updated.';
+  render();
+});
+
+render();
+</script>
+</html>

@@ -1,0 +1,147 @@
+import Combine
+import Foundation
+import OSLog
+
+struct ProviderState: Codable {
+    var reading: ProviderReading
+    private var owner: String?
+
+    init(provider: QuotaProvider) {
+        reading = ProviderReading(provider: provider, status: .unavailable)
+    }
+
+    @discardableResult
+    mutating func apply(_ result: RefreshResult) -> ProviderRefreshLog.Outcome {
+        let outcome: ProviderRefreshLog.Outcome
+        switch result {
+        case let .reading(incoming, checkedAt, newOwner):
+            let windows = incoming.map { window in
+                guard let newOwner, newOwner == owner, window.resetsAt == nil,
+                      let pending = reading.windows.first(where: {
+                          $0.id == window.id && $0.remaining == window.remaining && $0.isAwaitingReset(at: checkedAt)
+                      }) else { return window }
+                return pending
+            }
+            reading = ProviderReading(provider: reading.provider, status: windows.isEmpty ? .awaitingReading : .current,
+                                      checkedAt: checkedAt, windows: windows)
+            owner = newOwner
+            if windows.isEmpty {
+                outcome = .noWindows
+            } else {
+                outcome = reading.provider == .claude ? .cached(windows.count) : .fetched(windows.count)
+            }
+        case let .awaitingReading(newOwner):
+            reading = ProviderReading(provider: reading.provider, status: .awaitingReading)
+            owner = newOwner
+            switch reading.provider {
+            case .openAI: outcome = .accountChanged
+            case .claude: outcome = newOwner == nil ? .unidentifiedClaudeAccount : .noClaudeCapture
+            }
+        case .signIn:
+            reading = ProviderReading(provider: reading.provider, status: .signIn)
+            owner = nil
+            outcome = .signIn
+        case let .failed(failure, newOwner):
+            let status: QuotaStatus = failure == .missingTool ? .missingTool : .unavailable
+            if let newOwner, newOwner != owner {
+                reading = ProviderReading(provider: reading.provider, status: status)
+                owner = newOwner
+            } else if reading.windows.isEmpty || reading.status == .signIn {
+                if reading.status != .signIn { reading.status = status }
+            } else {
+                reading.status = .stale
+            }
+            outcome = .failed(failure)
+        }
+        return outcome
+    }
+}
+
+@MainActor
+final class QuotaRefresh: ObservableObject {
+    @Published private(set) var snapshot: QuotaSnapshot
+    @Published private(set) var isRefreshing = false
+    @Published private(set) var lastRefreshFinishedAt: Date?
+    @Published private(set) var sharingFailed = false
+
+    let sample: SampleQuota?
+    private let store: SnapshotStore?
+    private var states: [QuotaProvider: ProviderState] = [:]
+
+    init(sample: SampleQuota? = nil) {
+        self.sample = sample
+        store = sample == nil ? .appGroup : nil
+        if let sample {
+            snapshot = sample.snapshot(at: .now)
+        } else {
+            for provider in QuotaProvider.allCases {
+                let restored = UserDefaults.standard.data(forKey: "reading.\(provider.rawValue)")
+                    .flatMap { try? JSONDecoder().decode(ProviderState.self, from: $0) }
+                var state = restored ?? ProviderState(provider: provider)
+                if state.reading.status == .current { state.reading.status = .stale }
+                states[provider] = state
+            }
+            snapshot = QuotaSnapshot(writtenAt: .now, providers: states.values.map(\.reading))
+        }
+    }
+
+    func refresh() async {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        defer {
+            lastRefreshFinishedAt = .now
+            isRefreshing = false
+        }
+
+        if let sample {
+            // A manual refresh of this fixture simulates receiving a newly reset allowance.
+            snapshot = (sample == .reset ? SampleQuota.current : sample).snapshot(at: .now)
+            if sample == .reset, let index = snapshot.providers.firstIndex(where: { $0.provider == .openAI }) {
+                let window = snapshot.providers[index].windows[0]
+                snapshot.providers[index].windows[0] = QuotaWindow(
+                    id: window.id, label: window.label, bucketLabel: window.bucketLabel,
+                    remaining: 100, resetsAt: Date.now.addingTimeInterval(5 * 3_600)
+                )
+            }
+            return
+        }
+
+        await withTaskGroup(of: (QuotaProvider, RefreshResult).self) { group in
+            for provider in QuotaProvider.allCases {
+                group.addTask { await (provider, provider.refresh()) }
+            }
+            for await (provider, result) in group {
+                apply(result, to: provider)
+            }
+        }
+    }
+
+    private func apply(_ result: RefreshResult, to provider: QuotaProvider) {
+        guard var state = states[provider] else { return }
+        let outcome = state.apply(result)
+        states[provider] = state
+        if let data = try? JSONEncoder().encode(state) {
+            UserDefaults.standard.set(data, forKey: "reading.\(provider.rawValue)")
+        }
+
+        let updated = QuotaSnapshot(writtenAt: .now, providers: QuotaProvider.allCases.compactMap { states[$0]?.reading })
+        snapshot = updated
+        let sharing: ProviderRefreshLog.Sharing
+        if let store, store.location != nil {
+            do {
+                try store.write(updated)
+                sharing = .shared
+            } catch {
+                sharing = .failed
+            }
+        } else {
+            sharing = .unavailable
+        }
+        sharingFailed = sharing != .shared
+        do {
+            try ProviderRefreshLog.local.append(outcome, for: state.reading, sharing: sharing, at: updated.writtenAt)
+        } catch {
+            Logger(subsystem: "com.dave90.quota-ai", category: "refresh").error("Could not write refresh.log")
+        }
+    }
+}

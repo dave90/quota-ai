@@ -1,0 +1,17 @@
+{
+  "rateLimits": {
+    "limitId": "codex",
+    "primary": { "usedPercent": 25, "windowDurationMins": 300, "resetsAt": 1893474000 }
+  },
+  "rateLimitsByLimitId": {
+    "codex": {
+      "primary": { "usedPercent": 25, "windowDurationMins": 300, "resetsAt": 1893474000 },
+      "secondary": { "usedPercent": 40, "windowDurationMins": 10080, "resetsAt": 1894060800 }
+    },
+    "codex_review": {
+      "limitName": "Review",
+      "primary": { "usedPercent": 0, "windowDurationMins": 60, "resetsAt": null },
+      "secondary": { "usedPercent": 101, "windowDurationMins": 10080 }
+    }
+  }
+}
