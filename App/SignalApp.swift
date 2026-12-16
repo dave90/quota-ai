@@ -107,7 +107,7 @@ struct SignalPopover: View {
             }
             Spacer()
             Button {
-                Task { await refresh.refresh() }
+                Task { await refresh.refresh(.manual) }
             } label: {
                 Label(refresh.isRefreshing ? "Refreshing…" : "Refresh Now", systemImage: "arrow.clockwise")
             }
@@ -124,8 +124,8 @@ struct SignalPopover: View {
                 VStack(alignment: .leading, spacing: 5) {
                     header
                     header.check
-                    if reading.provider == .claude, reading.status == .awaitingReading {
-                        Text("Set up the Quota AI status line in Claude Code. After Claude responds, click Refresh Now.")
+                    if reading.provider == .claude, let error = refresh.claudeRefreshError {
+                        Text(error)
                             .font(.system(size: 11)).foregroundStyle(SignalColors.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }

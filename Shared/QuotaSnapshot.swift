@@ -76,7 +76,7 @@ struct ProviderReading: Codable, Equatable, Identifiable {
         case .unavailable: "Reading unavailable"
         case .missingTool: "Install \(provider.tool)"
         case .signIn: "Sign in to \(provider.tool)"
-        case .awaitingReading: provider == .claude ? "Awaiting Claude Code status line" : "No quota windows reported"
+        case .awaitingReading: "No quota windows reported"
         case .current: "Checked"
         case .stale: "Stale · checked"
         }

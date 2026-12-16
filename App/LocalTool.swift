@@ -34,16 +34,18 @@ final class LocalTool {
             .first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
-    init(executable: URL, arguments: [String], timeout: TimeInterval) throws {
+    init(executable: URL, arguments: [String], timeout: TimeInterval,
+         currentDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+         environmentOverrides: [String: String] = [:]) throws {
         deadline = ProcessInfo.processInfo.systemUptime + timeout
         process.executableURL = executable
         process.arguments = arguments
-        process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
+        process.currentDirectoryURL = currentDirectory
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = [executable.deletingLastPathComponent().path, "/opt/homebrew/bin",
                                "/usr/local/bin", "/usr/bin", "/bin", environment["PATH"] ?? ""]
             .joined(separator: ":")
-        process.environment = environment
+        process.environment = environment.merging(environmentOverrides) { _, override in override }
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
