@@ -22,6 +22,25 @@ struct QuotaChecks {
         expect(weekly.first?.id == "seven_day", "Claude leaves weekly as the only window")
         try checkCodexAccountUpdates(in: working)
 
+        let paged = SampleQuota.extra.snapshot(at: .now)
+        let firstPage = SignalWidgetPage(snapshot: paged, index: 0)
+        let openAIWindows = paged.reading(for: .openAI)
+        let claudeWindows = paged.reading(for: .claude)
+        let allOpenAIWindows = (0..<firstPage.count).flatMap {
+            SignalWidgetPage(snapshot: paged, index: $0).windows(for: openAIWindows)
+        }
+        expect(firstPage.count == 4 && allOpenAIWindows == openAIWindows.windows,
+               "Every OpenAI allowance is visible on one of the widget pages")
+        let lastPage = SignalWidgetPage(snapshot: paged, index: Int.max)
+        expect(lastPage.index == 3 && Array(lastPage.windows(for: claudeWindows)) == claudeWindows.windows,
+               "The last page still shows both Claude allowances and clamps an outdated page index")
+        let reduced = SignalWidgetPage(snapshot: SampleQuota.signIn.snapshot(at: .now), index: lastPage.index)
+        expect(reduced.count == 1 && reduced.index == 0, "Sign-in or a smaller plan resets the page when no overflow remains")
+        expect(QuotaProvider.allCases.allSatisfy { QuotaProvider(widgetUsageURL: $0.widgetUsageURL) == $0 }
+               && QuotaProvider(widgetUsageURL: URL(string: "quota-ai://usage/other")!) == nil
+               && QuotaProvider(widgetUsageURL: URL(string: "quota-ai://usage/openai?next=https://example.com")!) == nil,
+               "Widget usage URLs route to exactly the two provider destinations")
+
         let reset = try require(claude.first?.resetsAt, "synthetic reset")
         let before = reset.addingTimeInterval(-600)
         let original = try require(ClaudeSource.Cache.observation(claude, owner: "test-a", date: before, previous: nil),

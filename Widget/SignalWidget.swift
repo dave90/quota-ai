@@ -4,6 +4,7 @@ import WidgetKit
 struct SignalEntry: TimelineEntry {
     let date: Date
     let snapshot: Result<QuotaSnapshot, SnapshotReadError>
+    var pageIndex = 0
 }
 
 struct SignalTimeline: TimelineProvider {
@@ -20,12 +21,12 @@ struct SignalTimeline: TimelineProvider {
         let first = entry(at: .now)
         let nextCheck = first.date.addingTimeInterval(30 * 60)
         let changes = (try? first.snapshot.get())?.displayChanges(after: first.date) ?? []
-        let entries = [first] + changes.map { SignalEntry(date: $0, snapshot: first.snapshot) }
+        let entries = [first] + changes.map { SignalEntry(date: $0, snapshot: first.snapshot, pageIndex: first.pageIndex) }
         completion(Timeline(entries: entries, policy: .after(nextCheck)))
     }
 
     private func entry(at date: Date) -> SignalEntry {
-        SignalEntry(date: date, snapshot: SnapshotStore.appGroup.read())
+        SignalEntry(date: date, snapshot: SnapshotStore.appGroup.read(), pageIndex: SignalWidgetPageSelection.read())
     }
 }
 
@@ -36,14 +37,7 @@ struct SignalWidgetView: View {
         Group {
             switch entry.snapshot {
             case .success(let snapshot):
-                ViewThatFits(in: .vertical) {
-                    sections(snapshot, maxWindows: snapshot.providers.map(\.windows.count).max() ?? 0)
-                        .fixedSize(horizontal: false, vertical: true)
-                    sections(snapshot, maxWindows: 3).fixedSize(horizontal: false, vertical: true)
-                    sections(snapshot, maxWindows: 2).fixedSize(horizontal: false, vertical: true)
-                    sections(snapshot, maxWindows: 1).fixedSize(horizontal: false, vertical: true)
-                    sections(snapshot, maxWindows: 0)
-                }
+                sections(snapshot, page: SignalWidgetPage(snapshot: snapshot, index: entry.pageIndex))
             case .failure(let error):
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Quota AI").font(.headline)
@@ -54,7 +48,7 @@ struct SignalWidgetView: View {
                         .font(.caption).foregroundStyle(SignalColors.muted)
                     HStack(spacing: 12) {
                         ForEach(QuotaProvider.allCases) { provider in
-                            Link("\(provider.name) usage", destination: provider.dashboard)
+                            Link("\(provider.name) usage", destination: provider.widgetUsageURL)
                                 .foregroundStyle(SignalColors.tint(for: provider))
                         }
                     }
@@ -67,23 +61,45 @@ struct SignalWidgetView: View {
         .containerBackground(for: .widget) { SignalColors.paper }
     }
 
-    private func sections(_ snapshot: QuotaSnapshot, maxWindows: Int) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func sections(_ snapshot: QuotaSnapshot, page: SignalWidgetPage) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
             ForEach(snapshot.orderedReadings) { reading in
-                let remaining = reading.windows.count - maxWindows
                 VStack(alignment: .leading, spacing: 2) {
-                    SignalProviderHeader(reading: reading, date: entry.date, compact: true)
-                    ForEach(reading.windows.prefix(maxWindows)) { window in
+                    SignalProviderHeader(reading: reading, date: entry.date, compact: true,
+                                         usageURL: reading.provider.widgetUsageURL)
+                    ForEach(page.windows(for: reading)) { window in
                         SignalQuotaRow(provider: reading.provider, window: window, date: entry.date, compact: true)
-                    }
-                    if remaining > 0 {
-                        Text("+\(remaining) more in menu bar")
-                            .font(.system(size: 9)).foregroundStyle(SignalColors.muted)
                     }
                 }
             }
+            if page.count > 1 {
+                pagination(page)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func pagination(_ page: SignalWidgetPage) -> some View {
+        HStack(spacing: 5) {
+            Spacer(minLength: 0)
+            pageButton("Previous quota page", icon: "chevron.left", index: page.index - 1, enabled: page.index > 0)
+            Text("\(page.index + 1) / \(page.count)")
+                .monospacedDigit()
+                .accessibilityLabel("Page \(page.index + 1) of \(page.count)")
+            pageButton("Next quota page", icon: "chevron.right", index: page.index + 1, enabled: page.index + 1 < page.count)
+        }
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(SignalColors.muted)
+    }
+
+    private func pageButton(_ label: LocalizedStringKey, icon: String, index: Int, enabled: Bool) -> some View {
+        Button(intent: SetSignalWidgetPage(index: index)) {
+            Image(systemName: icon).frame(width: 22, height: 16)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .opacity(enabled ? 1 : 0.35)
+        .disabled(!enabled)
     }
 }
 
@@ -103,9 +119,13 @@ struct SignalWidgetPreviews: PreviewProvider {
     static var previews: some View {
         ForEach(SampleQuota.allCases) { sample in
             let now = Date.now
-            SignalWidgetView(entry: SignalEntry(date: now, snapshot: .success(sample.snapshot(at: now))))
-                .previewContext(WidgetPreviewContext(family: .systemMedium))
-                .previewDisplayName(sample.rawValue)
+            let snapshot = sample.snapshot(at: now)
+            let count = SignalWidgetPage(snapshot: snapshot, index: 0).count
+            ForEach(0..<count, id: \.self) { index in
+                SignalWidgetView(entry: SignalEntry(date: now, snapshot: .success(snapshot), pageIndex: index))
+                    .previewContext(WidgetPreviewContext(family: .systemMedium))
+                    .previewDisplayName(count == 1 ? sample.rawValue : "\(sample.rawValue) \(index + 1) of \(count)")
+            }
         }
     }
 }

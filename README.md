@@ -22,7 +22,7 @@ xcodebuild -project QuotaAI.xcodeproj -scheme 'Quota AI' \
 open '.build/Signed/Build/Products/Release/Quota AI.app'
 ```
 
-Run the signed build once, then choose **Edit Widgets** on the desktop and add the medium **Quota AI** widget. The app writes on launch, wake, and **Refresh Now**. WidgetKit schedules the desktop refresh. When a quota reset passes, both surfaces show **Awaiting Update** until a provider reports the new window. The widget fits the available rows and indicates how many additional windows are available in the menu bar. [WidgetKit refresh behavior](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
+Run the signed build once, then choose **Edit Widgets** on the desktop and add the medium **Quota AI** widget. The app writes on launch, wake, and **Refresh Now**. WidgetKit schedules the desktop refresh. When a quota reset passes, both surfaces show **Awaiting Update** until a provider reports the new window. Use the widget’s page arrows when a provider reports more than two windows. Each page keeps both usage links visible. [WidgetKit refresh behavior](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
 
 ## Refresh log
 
