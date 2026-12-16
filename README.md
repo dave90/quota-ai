@@ -51,7 +51,7 @@ if [ -x "$quota_ai" ]; then
 fi
 ~~~
 
-After normal activity in a supported signed-in Claude Code session, use **Refresh Now** to read the captured sample. Quota AI keeps account fingerprints in local app or capture storage for matching readings with the active account. The shared snapshot carries normalized quotas and freshness timestamps.
+After normal activity in a supported signed-in Claude Code session, use **Refresh Now** to read the captured sample. Claude’s check time is the sample’s observation time. It can be older than the latest refresh while Claude Code is idle. Quota AI keeps account fingerprints in local app or capture storage for matching readings with the active account. The shared snapshot carries normalized quotas and freshness timestamps.
 
 ## Verify
 
