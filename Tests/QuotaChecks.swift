@@ -21,6 +21,7 @@ struct QuotaChecks {
                "Claude normalizes subscription windows and tolerates missing data")
         expect(weekly.first?.id == "seven_day", "Claude leaves weekly as the only window")
         try checkCodexAccountUpdates(in: working)
+        try checkClaudeManualRefresh(in: working)
 
         let paged = SampleQuota.extra.snapshot(at: .now)
         let firstPage = SignalWidgetPage(snapshot: paged, index: 0)
@@ -93,7 +94,7 @@ struct QuotaChecks {
         let log = ProviderRefreshLog(location: working.appendingPathComponent("Logs/refresh.log"))
         let fetched = openAIState.apply(.reading(codex, before, owner: "test-a"))
         try log.append(fetched, for: openAIState.reading, sharing: .unavailable, at: before)
-        let cached = claudeState.apply(.reading(claude, before, owner: "test-b"))
+        let cached = claudeState.apply(.reading(claude, before, owner: "test-b", origin: .cached))
         try log.append(cached, for: claudeState.reading, sharing: .shared, at: before)
         let fetchedOpenAI = openAIState.reading
         var pendingOpenAI = openAIState
@@ -164,7 +165,7 @@ struct QuotaChecks {
         expect(preview.snapshot.reading(for: .openAI).windows.first?.isAwaitingReset(at: .now) == true,
                "The reset preview opens with a pending reset")
         expect(preview.lastRefreshFinishedAt == nil, "No refresh is recorded before the first request")
-        await preview.refresh()
+        await preview.refresh(.manual)
         let demo = preview.snapshot.reading(for: .openAI).windows.first
         expect(demo?.remaining == 100 && demo?.isAwaitingReset(at: .now) == false,
                "Manual refresh confirms a new allowance in the reset preview")
@@ -183,6 +184,84 @@ struct QuotaChecks {
             fatalError("Local tool must time out when it stops responding")
         } catch LocalToolError.timedOut {}
         print("Quota checks passed")
+    }
+
+    static func checkClaudeManualRefresh(in working: URL) throws {
+        let reference = try require(ISO8601DateFormatter().date(from: "2026-12-31T22:00:00Z"), "usage date")
+        let report = try fixture("claude-usage", as: ClaudeSource.UsageResponse.self)
+        let windows = try report.normalized(at: reference)
+        expect(windows.map(\.remaining) == [87.5, 60] && windows.map(\.id) == ["five_hour", "seven_day"],
+               "Claude CLI usage uses the same quota windows as the status line")
+        expect(windows.map { $0.resetsAt?.ISO8601Format() } == ["2026-12-31T23:45:00Z", "2027-01-05T18:00:00Z"],
+               "Claude CLI reset times use the report’s timezone and roll into the next year")
+
+        let executable = working.appendingPathComponent("claude-fixture")
+        let cacheDirectory = working.appendingPathComponent("ClaudeCache")
+        let calls = executable.appendingPathExtension("calls")
+        let response = executable.appendingPathExtension("usage")
+        let auth = executable.appendingPathExtension("auth")
+        let script = """
+            #!/bin/sh
+            case "$1" in
+                auth) cat "$0.auth" ;;
+                -p)
+                    test "$2" = /usage && test "$TZ" = UTC || exit 1
+                    printf 'usage\\n' >> "$0.calls"
+                    cat "$0.usage"
+                    ;;
+                *) exit 1 ;;
+            esac
+            """
+        try script.write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        try Data(contentsOf: URL(fileURLWithPath: "Tests/Fixtures/claude-usage.json")).write(to: response)
+        let subscription = #"{"loggedIn":true,"email":"subscriber@example.test","orgId":"testing","authMethod":"claude.ai"}"#
+        try subscription.write(to: auth, atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: false)
+
+        let owner = try require(accountFingerprint(["subscriber@example.test", "testing"]), "Claude fixture account")
+        let earlier = Date.now.addingTimeInterval(-3_600)
+        let previous = try require(ClaudeSource.Cache.observation(report.normalized(at: .now), owner: owner,
+                                                                  date: earlier, previous: nil), "earlier Claude cache")
+        let olderStatusLine = [QuotaWindow(id: "five_hour", label: "5-hour", bucketLabel: nil,
+                                          remaining: 90, resetsAt: previous.windows[0].resetsAt), previous.windows[1]]
+        let statusLine = try require(ClaudeSource.Cache.observation(olderStatusLine, owner: owner, date: earlier,
+                                                                    previous: nil), "older status-line sample")
+        let live = try require(ClaudeSource.Cache.observation(previous.windows, owner: owner, date: earlier.addingTimeInterval(1),
+                                                              previous: statusLine, isLive: true), "live usage sample")
+        let repeated = try require(ClaudeSource.Cache.observation(olderStatusLine, owner: owner, date: earlier.addingTimeInterval(2),
+                                                                  previous: live), "repeated status-line sample")
+        expect(repeated.windows == live.windows && repeated.observedAt == live.observedAt,
+               "Rerunning an older status line cannot overwrite live usage")
+        try JSONEncoder().encode(previous).write(to: cacheDirectory.appendingPathComponent("claude-quota.json"))
+        var state = ProviderState(provider: .claude)
+        let startup = ClaudeSource.refresh(executable: executable, cacheDirectory: cacheDirectory)
+        expect(state.apply(startup) == .cached(2) && state.reading.checkedAt == earlier,
+               "Automatic Claude refresh reads the cache without running usage")
+        expect(!FileManager.default.fileExists(atPath: calls.path), "Background refresh leaves the Claude CLI idle")
+
+        let manual = ClaudeSource.refresh(trigger: .manual, executable: executable, cacheDirectory: cacheDirectory)
+        expect(state.apply(manual) == .fetched(2), "Manual Claude refresh uses live usage results")
+        let checked = try require(state.reading.checkedAt, "live Claude check time")
+        expect(checked > earlier && state.reading.windows == previous.windows,
+               "A live check advances the timestamp even when quota values stay the same")
+        let reused = ClaudeSource.refresh(executable: executable, cacheDirectory: cacheDirectory)
+        expect(state.apply(reused) == .cached(2) && state.reading.checkedAt == checked,
+               "The next automatic refresh reuses the live observation")
+
+        let modelResponse = #"{"is_error":false,"num_turns":1,"result":"Current session: 0% used"}"#
+        try modelResponse.write(to: response, atomically: true, encoding: .utf8)
+        let failure = ClaudeSource.refresh(trigger: .manual, executable: executable, cacheDirectory: cacheDirectory)
+        expect(state.apply(failure) == .cachedAfterFailure(2, .invalidResponse) && state.reading.status == .stale
+               && state.reading.checkedAt == checked, "A model response cannot replace authentic quota data")
+
+        try subscription.replacingOccurrences(of: "claude.ai", with: "api_key")
+            .write(to: auth, atomically: true, encoding: .utf8)
+        let apiKey = ClaudeSource.refresh(trigger: .manual, executable: executable, cacheDirectory: cacheDirectory)
+        expect(state.apply(apiKey) == .cachedAfterFailure(2, .subscriptionRequired),
+               "Manual usage checks use a Claude subscription sign-in")
+        let callCount = try String(contentsOf: calls, encoding: .utf8).split(separator: "\n").count
+        expect(callCount == 2, "Each supported manual refresh makes one usage request")
     }
 
     static func checkCodexAccountUpdates(in working: URL) throws {
