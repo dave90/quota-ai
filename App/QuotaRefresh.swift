@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import OSLog
+import WidgetKit
 
 struct ProviderState: Codable {
     var reading: ProviderReading
@@ -131,6 +132,7 @@ final class QuotaRefresh: ObservableObject {
             do {
                 try store.write(updated)
                 sharing = .shared
+                WidgetCenter.shared.reloadTimelines(ofKind: QuotaSnapshot.widgetKind)
             } catch {
                 sharing = .failed
             }

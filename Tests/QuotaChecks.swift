@@ -22,6 +22,27 @@ struct QuotaChecks {
         expect(weekly.first?.id == "seven_day", "Claude leaves weekly as the only window")
         try checkCodexAccountUpdates(in: working)
 
+        let paged = SampleQuota.extra.snapshot(at: .now)
+        let firstPage = SignalWidgetPage(snapshot: paged, index: 0)
+        let openAIWindows = paged.reading(for: .openAI)
+        let claudeWindows = paged.reading(for: .claude)
+        let allOpenAIWindows = (0..<firstPage.count).flatMap {
+            SignalWidgetPage(snapshot: paged, index: $0).windows(for: openAIWindows)
+        }
+        expect(firstPage.count == 4 && allOpenAIWindows == openAIWindows.windows,
+               "Every OpenAI allowance is visible on one of the widget pages")
+        let lastPage = SignalWidgetPage(snapshot: paged, index: Int.max)
+        expect(lastPage.index == 3 && Array(lastPage.windows(for: claudeWindows)) == claudeWindows.windows,
+               "The last page still shows both Claude allowances and clamps an outdated page index")
+        let reduced = SignalWidgetPage(snapshot: SampleQuota.signIn.snapshot(at: .now), index: lastPage.index)
+        expect(reduced.count == 1 && reduced.index == 0, "Sign-in or a smaller plan resets the page when no overflow remains")
+        expect(QuotaProvider.allCases.allSatisfy { QuotaProvider(widgetUsageURL: $0.widgetUsageURL) == $0 }
+               && QuotaProvider(widgetUsageURL: QuotaProvider.openAI.widgetUsageURL.appendingPathComponent("other")) == nil
+               && QuotaProvider(widgetUsageURL: QuotaProvider.openAI.widgetUsageURL.appending(queryItems: [
+                   URLQueryItem(name: "next", value: "https://example.com")
+               ])) == nil,
+               "Widget usage URLs route to exactly the two provider destinations")
+
         let reset = try require(claude.first?.resetsAt, "synthetic reset")
         let before = reset.addingTimeInterval(-600)
         let original = try require(ClaudeSource.Cache.observation(claude, owner: "test-a", date: before, previous: nil),
@@ -117,7 +138,12 @@ struct QuotaChecks {
         expect(store.read() == .failure(.noSnapshot), "The widget can identify a missing snapshot file")
         try store.write(snapshot)
         expect(store.read() == .success(snapshot), "The widget snapshot preserves its quota readings")
-        expect(snapshot.displayChanges(after: before).contains(reset), "Widget can transition at a known reset")
+        let staleAt = try require(fetchedOpenAI.staleAt, "stale transition")
+        let changes = snapshot.displayChanges(after: before)
+        expect(changes.contains(reset) && changes.contains(staleAt), "Widget schedules reset and staleness transitions")
+        expect(snapshot.displayChanges(after: reset).allSatisfy { $0 > reset }, "Widget requests only upcoming transitions")
+        expect(fetchedOpenAI.status(at: staleAt.addingTimeInterval(-1)) == .current
+               && fetchedOpenAI.status(at: staleAt) == .stale, "Widget shows a reading as stale when its freshness expires")
         let first = try require(snapshot.reading(for: .openAI).windows.first, "saved window")
         expect(!first.isAwaitingReset(at: before) && first.isAwaitingReset(at: reset), "A passed reset awaits an update")
         snapshot.providers[0].windows[0] = QuotaWindow(id: first.id, label: first.label, bucketLabel: nil,

@@ -8,7 +8,8 @@ trap 'rm -rf "$quota_tmp"' EXIT
 export TMPDIR="$quota_tmp"
 
 xcrun swiftc -swift-version 6 -module-cache-path "$PWD/.build/swift-cache" \
-    Shared/QuotaSnapshot.swift Shared/SampleQuota.swift App/LocalTool.swift App/ProviderSources.swift \
+    Shared/QuotaSnapshot.swift Shared/SampleQuota.swift Shared/SignalWidgetPage.swift \
+    App/LocalTool.swift App/ProviderSources.swift \
     App/ClaudeSource.swift App/ProviderRefreshLog.swift App/QuotaRefresh.swift Tests/QuotaChecks.swift \
     -o "$quota_tmp/quota-checks"
 

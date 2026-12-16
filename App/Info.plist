@@ -16,10 +16,25 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).usage</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>$(QUOTA_BUNDLE_ID).usage</string>
+			</array>
+		</dict>
+	</array>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>QuotaAppGroup</key>
 	<string>$(QUOTA_APP_GROUP)</string>
+	<key>QuotaUsageScheme</key>
+	<string>$(QUOTA_BUNDLE_ID).usage</string>
 	<key>LSUIElement</key>
 	<true/>
 </dict>

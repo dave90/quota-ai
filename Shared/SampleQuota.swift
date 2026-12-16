@@ -21,8 +21,10 @@ enum SampleQuota: String, CaseIterable, Identifiable {
             ]
             if self == .missing && provider == .claude { windows.removeFirst() }
             if self == .extra && openAI {
-                windows.append(QuotaWindow(id: "review", label: "Weekly", bucketLabel: "Review",
-                                           remaining: 82, resetsAt: weekly))
+                for (index, bucket) in ["Review", "Cloud", "GPT Pro", "Research", "Batch"].enumerated() {
+                    windows.append(QuotaWindow(id: bucket.lowercased(), label: "Weekly", bucketLabel: bucket,
+                                               remaining: Double(82 - index * 7), resetsAt: weekly))
+                }
             }
             let stale = self == .offline || (self == .stale && !openAI)
             return ProviderReading(provider: provider, status: stale ? .stale : .current,

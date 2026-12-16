@@ -1,14 +1,14 @@
 # Quota AI
 
-Quota AI shows OpenAI and Claude subscription quotas in a macOS menu-bar popover. It uses the Signal layout from the [design mockup](mock/index.html) and targets macOS 14 or later.
+Quota AI shows OpenAI and Claude subscription quotas in a macOS menu-bar popover and a medium desktop widget. It uses the Signal layout from the [design mockup](mock/index.html) and targets macOS 14 or later.
 
 ## Run locally
 
-Open [QuotaAI.xcodeproj](QuotaAI.xcodeproj) in Xcode, select the **Quota AI** scheme and **My Mac**, then run. Open **Quota AI** from the menu bar. The default build can run the popover with local or sample data. To select a sample, add two launch arguments in **Product → Scheme → Edit Scheme → Run → Arguments**. Use `--sample` followed by `current`, `low`, `stale`, `offline`, `reset`, `sign-in`, `missing`, or `extra`. The SwiftUI previews cover the same states. In the `reset` sample, **Refresh Now** simulates a new 100% allowance.
+Open [QuotaAI.xcodeproj](QuotaAI.xcodeproj) in Xcode, select the **Quota AI** scheme and **My Mac**, then run. Open **Quota AI** from the menu bar. The default build can run the popover with local or sample data. To select a sample, add two launch arguments in **Product → Scheme → Edit Scheme → Run → Arguments**. Use `--sample` followed by `current`, `low`, `stale`, `offline`, `reset`, `sign-in`, `missing`, or `extra`. The SwiftUI previews cover the same states for both surfaces. In the `reset` sample, **Refresh Now** simulates a new 100% allowance.
 
-### Enable shared snapshot storage
+### Enable shared widget storage
 
-Sign the app target with the same Apple Developer Team. Set `QUOTA_ENTITLEMENTS` to `Shared/QuotaGroup.entitlements` and `QUOTA_APP_GROUP` to your Team ID followed by `.com.dave90.quota-ai`, for example `ABCDE12345.com.dave90.quota-ai`. These user-defined build settings can be set on the project or supplied to `xcodebuild`. Select **Automatically manage signing** and your Team on the app target and use the **Apple Development** signing identity. The Team ID prefix lets macOS authorize the local App Group. [Apple App Group signing](https://developer.apple.com/documentation/xcode/accessing-app-group-containers)
+The default unsigned build uses a separate app and widget identity for previews. To build the desktop widget, sign both targets with the same Apple Developer Team and set `QUOTA_BUNDLE_ID` to `com.dave90.quota-ai`. Set `QUOTA_ENTITLEMENTS` to `Shared/QuotaGroup.entitlements` and `QUOTA_APP_GROUP` to your Team ID followed by `.com.dave90.quota-ai`, for example `ABCDE12345.com.dave90.quota-ai`. These user-defined build settings can be set on the project or supplied to `xcodebuild`. Select **Automatically manage signing** and your Team on both targets and use the **Apple Development** signing identity. The Team ID prefix lets macOS authorize the local App Group. [Apple App Group signing](https://developer.apple.com/documentation/xcode/accessing-app-group-containers)
 
 With an Apple Development identity available on the Mac, replace `ABCDE12345` with your Team ID and run this from the repository root.
 
@@ -17,16 +17,17 @@ quota_team=ABCDE12345
 xcodebuild -project QuotaAI.xcodeproj -scheme 'Quota AI' \
     -configuration Release -destination 'platform=macOS' -derivedDataPath .build/Signed \
     CODE_SIGN_STYLE=Automatic 'CODE_SIGN_IDENTITY=Apple Development' \
-    DEVELOPMENT_TEAM="$quota_team" QUOTA_ENTITLEMENTS=Shared/QuotaGroup.entitlements \
+    DEVELOPMENT_TEAM="$quota_team" QUOTA_BUNDLE_ID=com.dave90.quota-ai \
+    QUOTA_ENTITLEMENTS=Shared/QuotaGroup.entitlements \
     QUOTA_APP_GROUP="$quota_team.com.dave90.quota-ai" build
 open '.build/Signed/Build/Products/Release/Quota AI.app'
 ```
 
-The app writes the shared snapshot on launch, wake, and **Refresh Now**. When a quota reset passes, the popover shows **Awaiting Update** until the provider reports the new window.
+Run the signed build once, then choose **Edit Widgets** on the desktop and add the medium **Quota AI** widget. The app writes on launch, wake, and **Refresh Now**. WidgetKit schedules the desktop refresh. When a quota reset passes, both surfaces show **Awaiting Update** until a provider reports the new window. Use the widget’s page arrows when a provider reports more than two windows. Each page keeps both usage links visible. [WidgetKit refresh behavior](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
 
 ## Refresh log
 
-Quota AI appends one line per provider to `~/Library/Logs/Quota AI/refresh.log` on launch, wake, and **Refresh Now**. Each line records the refresh outcome, the number of available quota windows, and whether the widget snapshot was shared.
+Quota AI appends one line per provider to `~/Library/Logs/Quota AI/refresh.log` on launch, wake, and **Refresh Now**. Each line records the refresh outcome, the number of available quota windows, and whether the widget snapshot was shared. If the widget shows **App Group sharing unavailable**, check the signing setup above.
 
 ## Provider setup
 
