@@ -1,0 +1,41 @@
+# Signal verification on macOS
+
+Run on December 16, 2026 with macOS 27.2.1 and Xcode 26.6. The integration build used widget commit `adf22ad` and included the quota refresh changes from `824a2c0`.
+
+| Check | Observed result |
+| --- | --- |
+| App and widget bundle | Debug and Release builds passed. Both contained `SignalWidget.appex`, and `codesign --verify --deep --strict` passed. |
+| Quota fixtures | `sh Tests/check.sh` passed. It covers missing and extra windows, independent provider failures, preserved check times, sign-out, account switching, atomic snapshot replacement and reset transitions. |
+| Signal layout | The SwiftUI sample renders cover current, low, stale, offline, reset, sign-in, missing and extra windows. The medium widget render showed both providers, the extra window and the expired allowance. The confirmed-reset render showed 100% in place of **Awaiting Update**. |
+| OpenAI comparison | A live read through the app’s Codex adapter returned one weekly window. Its remaining percentage matched the reloaded signed-in browser dashboard. Its reset time matched the dashboard countdown at the dashboard’s displayed precision. |
+| Claude comparison | The app’s Claude adapter returned both cached windows and preserved the earlier observation time. Their reset times matched the signed-in browser dashboard. Both displayed usage percentages in the browser were one percentage point higher than the older capture. The capture remains the source for the timestamped fallback. |
+| Dashboard destinations | Both configured usage destinations opened usable signed-in settings in Chrome. The OpenAI URL originally listed in #7 redirected to the ChatGPT home page on this account. |
+| Signed App Group writes | A Release build signed with Apple Development passed `codesign --verify --deep --strict`. Both bundles carried the same Team ID–prefixed App Group entitlement. On normal startup, the app fetched one OpenAI window, read two Claude windows and logged `snapshot shared` for both providers. |
+| Native interaction | macOS desktop automation timed out. New desktop widget installation, delivery and link activation, native popover link and **Refresh Now** clicks, wake, and **Launch at Login** remain pending. |
+
+## Reproduce the local checks
+
+```sh
+sh Tests/check.sh
+sh Tests/render-samples.sh
+for quota_configuration in Debug Release; do
+    xcodebuild -project QuotaAI.xcodeproj -scheme 'Quota AI' \
+        -configuration "$quota_configuration" -destination 'platform=macOS' \
+        -derivedDataPath .build/Verify build
+    quota_bundle=".build/Verify/Build/Products/$quota_configuration/Quota AI.app"
+    codesign --verify --deep --strict "$quota_bundle"
+    test -d "$quota_bundle/Contents/PlugIns/SignalWidget.appex"
+done
+```
+
+Open `.build/signal-samples` to compare the popover and 329 × 155 point widget canvases. Compare `reset-widget.png` with `confirmed-reset-widget.png` and check the corresponding popover images. The renderer uses a sample refresh to produce the confirmed reset. `ImageRenderer` captures SwiftUI layout and text, and macOS native controls such as links may appear as placeholders. Use the interactive checks below for control activation.
+
+## Complete the signed desktop run
+
+1. Check `security find-identity -v -p codesigning` for a valid Apple Development identity and follow the [shared widget storage setup](../README.md#enable-shared-widget-storage). Run the signed app and add the medium widget from **Edit Widgets**. Check the refresh log for `snapshot shared` for each provider and wait for WidgetKit to display the updated snapshot.
+2. In the live app, click **Refresh Now**. Compare each provider’s windows, percentage and reset on the popover and widget with the same account and workspace in the usage dashboards. Claude’s dashboard shows percentage used. Convert it to remaining and record the status-line observation time alongside it. If the capture is old, make one normal Claude Code request with the documented status line enabled and refresh again.
+3. Use the `low`, `stale`, `offline` and `sign-in` app samples and matching widget previews to check the visible states. Confirm a low value has both a percentage and warning color. Confirm stale or offline readings keep their values and check time. Confirm sign-in replaces quota figures for the affected provider and both usage links are available.
+4. Use `--sample reset` and click **Refresh Now** to check **Awaiting Update** and the replacement allowance. For a live widget, record a real upcoming reset, wait for the timeline transition, then obtain a new provider reading. Confirm that the refreshed app and widget show the new allowance only after it is reported.
+5. From each live surface, open both usage links and confirm the destination. Put the Mac to sleep and wake it, then check for fresh provider entries in the log. In the live signed app, enable **Launch at Login**, complete any macOS approval, and confirm the menu item appears after the next sign-in. Restore the previous login item setting after the check.
+
+Record the tested revision, macOS version, provider check times and interval between snapshot writes and widget display. WidgetKit controls delivery timing. Keep account identifiers and raw provider output out of shared evidence.
