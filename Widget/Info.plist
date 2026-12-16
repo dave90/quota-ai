@@ -20,6 +20,8 @@
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>QuotaAppGroup</key>
 	<string>$(QUOTA_APP_GROUP)</string>
+	<key>QuotaUsageScheme</key>
+	<string>$(QUOTA_BUNDLE_ID).usage</string>
 	<key>CFBundleDisplayName</key>
 	<string>Quota AI</string>
 	<key>NSExtension</key>

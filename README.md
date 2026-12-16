@@ -8,7 +8,7 @@ Open [QuotaAI.xcodeproj](QuotaAI.xcodeproj) in Xcode, select the **Quota AI** sc
 
 ### Enable shared widget storage
 
-Sign both targets with the same Apple Developer Team. Set `QUOTA_ENTITLEMENTS` to `Shared/QuotaGroup.entitlements` and `QUOTA_APP_GROUP` to your Team ID followed by `.com.dave90.quota-ai`, for example `ABCDE12345.com.dave90.quota-ai`. These user-defined build settings can be set on the project or supplied to `xcodebuild`. Select **Automatically manage signing** and your Team on both targets and use the **Apple Development** signing identity. The Team ID prefix lets macOS authorize the local App Group. [Apple App Group signing](https://developer.apple.com/documentation/xcode/accessing-app-group-containers)
+The default unsigned build uses a separate app and widget identity for previews. To build the desktop widget, sign both targets with the same Apple Developer Team and set `QUOTA_BUNDLE_ID` to `com.dave90.quota-ai`. Set `QUOTA_ENTITLEMENTS` to `Shared/QuotaGroup.entitlements` and `QUOTA_APP_GROUP` to your Team ID followed by `.com.dave90.quota-ai`, for example `ABCDE12345.com.dave90.quota-ai`. These user-defined build settings can be set on the project or supplied to `xcodebuild`. Select **Automatically manage signing** and your Team on both targets and use the **Apple Development** signing identity. The Team ID prefix lets macOS authorize the local App Group. [Apple App Group signing](https://developer.apple.com/documentation/xcode/accessing-app-group-containers)
 
 To build from the command line with an existing Apple Development identity, replace `ABCDE12345` with your Team ID and run this from the repository root.
 
@@ -17,7 +17,8 @@ quota_team=ABCDE12345
 xcodebuild -project QuotaAI.xcodeproj -scheme 'Quota AI' \
     -configuration Release -destination 'platform=macOS' -derivedDataPath .build/Signed \
     CODE_SIGN_STYLE=Manual 'CODE_SIGN_IDENTITY=Apple Development' \
-    DEVELOPMENT_TEAM="$quota_team" QUOTA_ENTITLEMENTS=Shared/QuotaGroup.entitlements \
+    DEVELOPMENT_TEAM="$quota_team" QUOTA_BUNDLE_ID=com.dave90.quota-ai \
+    QUOTA_ENTITLEMENTS=Shared/QuotaGroup.entitlements \
     QUOTA_APP_GROUP="$quota_team.com.dave90.quota-ai" build
 open '.build/Signed/Build/Products/Release/Quota AI.app'
 ```

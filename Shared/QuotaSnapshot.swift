@@ -14,7 +14,10 @@ enum QuotaProvider: String, CaseIterable, Codable, Identifiable {
         }
     }
 
-    var widgetUsageURL: URL { URL(string: "quota-ai://usage/\(rawValue)")! }
+    private static let widgetUsageScheme =
+        Bundle.main.object(forInfoDictionaryKey: "QuotaUsageScheme") as? String ?? "com.dave90.quota-ai.usage"
+
+    var widgetUsageURL: URL { URL(string: "\(Self.widgetUsageScheme)://usage/\(rawValue)")! }
 
     init?(widgetUsageURL: URL) {
         guard let provider = Self.allCases.first(where: { $0.widgetUsageURL == widgetUsageURL }) else { return nil }
