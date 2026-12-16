@@ -19,6 +19,7 @@ struct SignalProviderHeader: View {
     let reading: ProviderReading
     let date: Date
     var compact = false
+    var usageURL: URL?
 
     var body: some View {
         let tint = SignalColors.tint(for: reading.provider)
@@ -31,7 +32,7 @@ struct SignalProviderHeader: View {
             } else {
                 Spacer(minLength: 2)
             }
-            Link(destination: reading.provider.dashboard) {
+            Link(destination: usageURL ?? reading.provider.dashboard) {
                 Label("View usage", systemImage: "arrow.up.right")
                     .labelStyle(UsageLabelStyle())
             }

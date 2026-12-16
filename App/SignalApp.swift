@@ -43,6 +43,12 @@ final class SignalLifecycle: NSObject, NSApplicationDelegate {
         Task { await refresh.refresh() }
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for provider in urls.compactMap(QuotaProvider.init(widgetUsageURL:)) {
+            NSWorkspace.shared.open(provider.dashboard)
+        }
+    }
+
     @objc private func didWake(_ notification: Notification) {
         Task { await refresh.refresh() }
     }

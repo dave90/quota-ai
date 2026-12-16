@@ -20,6 +20,26 @@ struct QuotaChecks {
         expect(claude.map(\.remaining) == [87.5, 60] && weekly.map(\.remaining) == [100] && empty.isEmpty,
                "Claude normalizes subscription windows and tolerates missing data")
         expect(weekly.first?.id == "seven_day", "Claude leaves weekly as the only window")
+        try checkCodexAccountUpdates(in: working)
+
+        let paged = SampleQuota.extra.snapshot(at: .now)
+        let firstPage = SignalWidgetPage(snapshot: paged, index: 0)
+        let openAIWindows = paged.reading(for: .openAI)
+        let claudeWindows = paged.reading(for: .claude)
+        let allOpenAIWindows = (0..<firstPage.count).flatMap {
+            SignalWidgetPage(snapshot: paged, index: $0).windows(for: openAIWindows)
+        }
+        expect(firstPage.count == 4 && allOpenAIWindows == openAIWindows.windows,
+               "Every OpenAI allowance is visible on one of the widget pages")
+        let lastPage = SignalWidgetPage(snapshot: paged, index: Int.max)
+        expect(lastPage.index == 3 && Array(lastPage.windows(for: claudeWindows)) == claudeWindows.windows,
+               "The last page still shows both Claude allowances and clamps an outdated page index")
+        let reduced = SignalWidgetPage(snapshot: SampleQuota.signIn.snapshot(at: .now), index: lastPage.index)
+        expect(reduced.count == 1 && reduced.index == 0, "Sign-in or a smaller plan resets the page when no overflow remains")
+        expect(QuotaProvider.allCases.allSatisfy { QuotaProvider(widgetUsageURL: $0.widgetUsageURL) == $0 }
+               && QuotaProvider(widgetUsageURL: URL(string: "quota-ai://usage/other")!) == nil
+               && QuotaProvider(widgetUsageURL: URL(string: "quota-ai://usage/openai?next=https://example.com")!) == nil,
+               "Widget usage URLs route to exactly the two provider destinations")
 
         let reset = try require(claude.first?.resetsAt, "synthetic reset")
         let before = reset.addingTimeInterval(-600)
@@ -161,6 +181,55 @@ struct QuotaChecks {
             fatalError("Local tool must time out when it stops responding")
         } catch LocalToolError.timedOut {}
         print("Quota checks passed")
+    }
+
+    static func checkCodexAccountUpdates(in working: URL) throws {
+        let backendOwner = try require(accountFingerprint(["test-account"]), "backend account fingerprint")
+        let before = Date.now.addingTimeInterval(-600)
+        let expired = QuotaWindow(id: "codex:primary", label: "5-hour", bucketLabel: nil,
+                                  remaining: 75, resetsAt: before.addingTimeInterval(300))
+        var state = ProviderState(provider: .openAI)
+        state.apply(.reading([expired], before, owner: backendOwner))
+
+        let ready = #"{"method":"account/updated","params":{"authMode":"chatgpt","reason":"workspaceRoutingReady"}}"#
+        let limits = #"{"id":3,"result":{"accountId":"test-account","rateLimits":{"primary":{"usedPercent":25,"windowDurationMins":300}}}}"#
+        let refreshed = try codexRefresh(replies: [ready, limits], in: working)
+        expect(state.apply(refreshed) == .fetched(1) && state.reading.windows == [expired],
+               "Same-owner routing updates allow quota refresh and retain an expired window until its reset is confirmed")
+
+        let malformed = try codexRefresh(replies: [#"{"id":3,"result":{}}"#], in: working)
+        expect(state.apply(malformed) == .failed(.invalidResponse) && state.reading.windows == [expired]
+               && state.reading.status == .stale, "A malformed quota response leaves the last valid reading visible")
+
+        let changed = #"{"method":"account/updated","params":{"authMode":"chatgpt","reason":null}}"#
+        var switched = state
+        let accountChange = try codexRefresh(replies: [changed, limits], in: working)
+        expect(switched.apply(accountChange) == .accountChanged && switched.reading.windows.isEmpty,
+               "An account change discards quota replies already in flight")
+
+        let signedOut = #"{"method":"account/updated","params":{"authMode":null}}"#
+        let logout = try codexRefresh(replies: [signedOut, limits], in: working)
+        expect(state.apply(logout) == .signIn && state.reading.status == .signIn
+               && state.reading.windows.isEmpty, "A sign-out during quota refresh immediately requires sign-in")
+    }
+
+    static func codexRefresh(replies: [String], in working: URL) throws -> RefreshResult {
+        let executable = working.appendingPathComponent("codex-fixture-\(UUID().uuidString)")
+        let script = """
+            #!/bin/sh
+            IFS= read -r message || exit 1
+            printf '%s\\n' '{"id":1,"result":{}}'
+            IFS= read -r message || exit 1
+            IFS= read -r message || exit 1
+            printf '%s\\n' '{"id":2,"result":{"account":{"type":"chatgpt","email":null}}}'
+            IFS= read -r message || exit 1
+            cat "$0.replies"
+            """
+        try script.write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        try (replies.joined(separator: "\n") + "\n").write(to: executable.appendingPathExtension("replies"),
+                                                         atomically: true, encoding: .utf8)
+        return CodexSource.refresh(executable: executable)
     }
 
     static func fixture<T: Decodable>(_ name: String, as type: T.Type) throws -> T {
