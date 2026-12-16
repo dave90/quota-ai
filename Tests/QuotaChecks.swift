@@ -37,8 +37,10 @@ struct QuotaChecks {
         let reduced = SignalWidgetPage(snapshot: SampleQuota.signIn.snapshot(at: .now), index: lastPage.index)
         expect(reduced.count == 1 && reduced.index == 0, "Sign-in or a smaller plan resets the page when no overflow remains")
         expect(QuotaProvider.allCases.allSatisfy { QuotaProvider(widgetUsageURL: $0.widgetUsageURL) == $0 }
-               && QuotaProvider(widgetUsageURL: URL(string: "quota-ai://usage/other")!) == nil
-               && QuotaProvider(widgetUsageURL: URL(string: "quota-ai://usage/openai?next=https://example.com")!) == nil,
+               && QuotaProvider(widgetUsageURL: QuotaProvider.openAI.widgetUsageURL.appendingPathComponent("other")) == nil
+               && QuotaProvider(widgetUsageURL: QuotaProvider.openAI.widgetUsageURL.appending(queryItems: [
+                   URLQueryItem(name: "next", value: "https://example.com")
+               ])) == nil,
                "Widget usage URLs route to exactly the two provider destinations")
 
         let reset = try require(claude.first?.resetsAt, "synthetic reset")

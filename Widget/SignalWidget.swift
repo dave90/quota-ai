@@ -107,10 +107,11 @@ struct SignalWidgetView: View {
 @main
 struct SignalWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: QuotaSnapshot.widgetKind, provider: SignalTimeline()) { entry in
+        let group = Bundle.main.object(forInfoDictionaryKey: "QuotaAppGroup") as? String
+        return StaticConfiguration(kind: QuotaSnapshot.widgetKind, provider: SignalTimeline()) { entry in
             SignalWidgetView(entry: entry)
         }
-        .configurationDisplayName("Quota AI")
+        .configurationDisplayName(group?.isEmpty == false ? "Quota AI" : "Quota AI Preview")
         .description("OpenAI and Claude subscription allowances, reset times, and usage links.")
         .supportedFamilies([.systemMedium])
     }
