@@ -15,7 +15,7 @@ struct ProviderState: Codable {
     mutating func apply(_ result: RefreshResult) -> ProviderRefreshLog.Outcome {
         let outcome: ProviderRefreshLog.Outcome
         switch result {
-        case let .reading(incoming, checkedAt, newOwner):
+        case let .reading(incoming, checkedAt, newOwner, origin):
             let windows = incoming.map { window in
                 guard let newOwner, newOwner == owner, window.resetsAt == nil,
                       let pending = reading.windows.first(where: {
@@ -23,14 +23,25 @@ struct ProviderState: Codable {
                       }) else { return window }
                 return pending
             }
-            reading = ProviderReading(provider: reading.provider, status: windows.isEmpty ? .awaitingReading : .current,
-                                      checkedAt: checkedAt, windows: windows)
-            owner = newOwner
+            let status: QuotaStatus
             if windows.isEmpty {
+                status = .awaitingReading
                 outcome = .noWindows
             } else {
-                outcome = reading.provider == .claude ? .cached(windows.count) : .fetched(windows.count)
+                switch origin {
+                case .live:
+                    status = .current
+                    outcome = .fetched(windows.count)
+                case .cached:
+                    status = .current
+                    outcome = .cached(windows.count)
+                case .fallback(let failure):
+                    status = .stale
+                    outcome = .cachedAfterFailure(windows.count, failure)
+                }
             }
+            reading = ProviderReading(provider: reading.provider, status: status, checkedAt: checkedAt, windows: windows)
+            owner = newOwner
         case let .awaitingReading(newOwner):
             reading = ProviderReading(provider: reading.provider, status: .awaitingReading)
             owner = newOwner
@@ -64,6 +75,7 @@ final class QuotaRefresh: ObservableObject {
     @Published private(set) var isRefreshing = false
     @Published private(set) var lastRefreshFinishedAt: Date?
     @Published private(set) var sharingFailed = false
+    @Published private(set) var claudeRefreshError: String?
 
     let sample: SampleQuota?
     private let store: SnapshotStore?
@@ -86,9 +98,10 @@ final class QuotaRefresh: ObservableObject {
         }
     }
 
-    func refresh() async {
+    func refresh(_ trigger: RefreshTrigger = .automatic) async {
         guard !isRefreshing else { return }
         isRefreshing = true
+        if trigger == .manual { claudeRefreshError = nil }
         defer {
             lastRefreshFinishedAt = .now
             isRefreshing = false
@@ -109,9 +122,16 @@ final class QuotaRefresh: ObservableObject {
 
         await withTaskGroup(of: (QuotaProvider, RefreshResult).self) { group in
             for provider in QuotaProvider.allCases {
-                group.addTask { await (provider, provider.refresh()) }
+                group.addTask { await (provider, provider.refresh(trigger: trigger)) }
             }
             for await (provider, result) in group {
+                if trigger == .manual, provider == .claude {
+                    switch result {
+                    case .failed(let failure, _), .reading(_, _, _, .fallback(let failure)):
+                        claudeRefreshError = failure == .subscriptionRequired ? failure.message : "Could not refresh Claude usage."
+                    default: break
+                    }
+                }
                 apply(result, to: provider)
             }
         }

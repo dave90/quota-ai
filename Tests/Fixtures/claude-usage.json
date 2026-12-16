@@ -1,0 +1,7 @@
+{
+  "type": "result",
+  "subtype": "success",
+  "is_error": false,
+  "num_turns": 0,
+  "result": "You are currently using your subscription to power your Claude Code usage\n\nCurrent session: 12.5% used · 2h of 5h · resets Dec 31 at 11:45pm (UTC)\nCurrent week (all models): 40% used · day 1 of 7 · resets Jan 5 at 6pm (UTC)\n\nWhat's contributing to your usage?\n"
+}

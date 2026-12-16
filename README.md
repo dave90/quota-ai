@@ -33,7 +33,9 @@ Quota AI appends one line per provider to `~/Library/Logs/Quota AI/refresh.log` 
 
 **OpenAI** uses the installed Codex CLI with a ChatGPT sign-in. It reads App Server quota buckets under the active Codex account and workspace. The app looks for Codex and Claude Code under `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and the inherited `PATH`. [Codex App Server quota protocol](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt)
 
-**Claude** uses an opt-in Claude Code status-line integration. Claude Code reports the subscription windows after a model response. The capture stores the time it first sees a changed sample, so rereading the cache leaves the displayed observation time intact. Claude Code’s interactive `/usage` panel can be used for comparison. [Claude Code status-line limits](https://code.claude.com/docs/en/statusline#rate-limit-usage)
+**Claude** uses the installed Claude Code CLI with a Claude subscription sign-in. **Refresh Now** runs Claude Code’s `/usage` command, saves the reported session and weekly windows, and updates the widget snapshot. `/usage` is a local CLI command that can retrieve quota data without a model turn. If the check fails, Quota AI keeps the last saved reading with its original timestamp. Launch and wake refreshes read the saved Claude snapshot. [Claude Code commands](https://code.claude.com/docs/en/commands)
+
+The optional Claude Code status-line integration also captures quota windows during normal Claude Code activity. Claude Code reports those windows after a model response. The capture records when it first sees a changed sample. [Claude Code status-line limits](https://code.claude.com/docs/en/statusline#rate-limit-usage)
 
 With `jq` available, add the following to your existing status-line script immediately after it reads stdin into `input`. Set `quota_ai` to the actual app executable path. Keep the rest of the script and its output as usual. If you are creating a status line, make a shell script with `input=$(cat)` followed by this snippet, then point the Claude Code `statusLine.command` setting at that script. [Claude Code status-line configuration](https://code.claude.com/docs/en/statusline#manually-configure-a-status-line)
 
@@ -51,8 +53,8 @@ if [ -x "$quota_ai" ]; then
 fi
 ~~~
 
-After normal activity in a supported signed-in Claude Code session, use **Refresh Now** to read the captured sample. Quota AI keeps account fingerprints in local app or capture storage for matching readings with the active account. The shared snapshot carries normalized quotas and freshness timestamps.
+Quota AI keeps account fingerprints in local app or capture storage for matching readings with the active account. The shared snapshot carries normalized quotas and freshness timestamps.
 
 ## Verify
 
-Run `sh Tests/check.sh` to check the synthetic provider fixtures, missing and extra windows, reset transitions, last-good readings, sign-out, and snapshot replacement.
+Run `sh Tests/check.sh` to check the synthetic provider fixtures, manual Claude refresh, missing and extra windows, reset transitions, last-good readings, sign-out, and snapshot replacement.

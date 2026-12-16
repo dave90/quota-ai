@@ -3,12 +3,23 @@ import Foundation
 
 struct ProviderRefreshLog {
     enum Failure: String {
-        case missingTool, timedOut, invalidResponse, unavailable
+        case missingTool, timedOut, invalidResponse, unavailable, subscriptionRequired
+
+        var message: String {
+            switch self {
+            case .missingTool: "Provider CLI missing"
+            case .timedOut: "Provider timed out"
+            case .invalidResponse: "Provider response unreadable"
+            case .unavailable: "Provider request failed"
+            case .subscriptionRequired: "Live usage requires a Claude subscription sign-in"
+            }
+        }
     }
 
     enum Outcome: Equatable {
         case fetched(Int), cached(Int), noWindows, signIn, noClaudeCapture, unidentifiedClaudeAccount, accountChanged
         case failed(Failure)
+        case cachedAfterFailure(Int, Failure)
 
         var message: String {
             switch self {
@@ -19,10 +30,9 @@ struct ProviderRefreshLog {
             case .noClaudeCapture: "No status-line capture for this account"
             case .unidentifiedClaudeAccount: "Could not identify the Claude account"
             case .accountChanged: "Account changed during refresh"
-            case .failed(.missingTool): "Provider CLI missing"
-            case .failed(.timedOut): "Provider timed out"
-            case .failed(.invalidResponse): "Provider response unreadable"
-            case .failed(.unavailable): "Provider request failed"
+            case let .cachedAfterFailure(count, failure):
+                "\(failure.message). Read \(count) cached \(count == 1 ? "window" : "windows")"
+            case .failed(let failure): failure.message
             }
         }
     }

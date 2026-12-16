@@ -1,20 +1,28 @@
 import CryptoKit
 import Foundation
 
+enum RefreshTrigger: Sendable {
+    case automatic, manual
+}
+
 enum RefreshResult: Sendable {
-    case reading([QuotaWindow], Date, owner: String?)
+    enum Origin: Sendable {
+        case live, cached, fallback(ProviderRefreshLog.Failure)
+    }
+
+    case reading([QuotaWindow], Date, owner: String?, origin: Origin = .live)
     case awaitingReading(owner: String?)
     case signIn
     case failed(ProviderRefreshLog.Failure, owner: String? = nil)
 }
 
 extension QuotaProvider {
-    func refresh() async -> RefreshResult {
+    func refresh(trigger: RefreshTrigger = .automatic) async -> RefreshResult {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 let result = switch self {
                 case .openAI: CodexSource.refresh()
-                case .claude: ClaudeSource.refresh()
+                case .claude: ClaudeSource.refresh(trigger: trigger)
                 }
                 continuation.resume(returning: result)
             }
